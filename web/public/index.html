@@ -61,6 +61,20 @@
           </div>
         </div>
         <div class ="filter-toggle"><i class="fa fa-cloud" aria-hidden="true"></i>: <span id="nrt">0</span></div>
+        <label class="filter-toggle satellite-toggle">
+          <span class="satellite-toggle-label">Satelitbild</span>
+          <span class="switch">
+            <input type="checkbox" id="satellite-toggle" onchange="toggleSatelliteView()">
+            <span class="switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
+        <label class="filter-toggle satellite-toggle">
+          <span class="satellite-toggle-label">Luftrum</span>
+          <span class="switch">
+            <input type="checkbox" id="airspace-toggle" checked onchange="toggleAirspaceView()">
+            <span class="switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
       </div>
 
       <div id="filter-results" class="filter-section"></div>

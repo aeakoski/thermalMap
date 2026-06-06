@@ -1,6 +1,31 @@
+var STREET_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+var SATELLITE_STYLE = {
+    version: 8,
+    sources: {
+        satellite: {
+            type: 'raster',
+            tiles: [
+                'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'
+            ],
+            tileSize: 256,
+            attribution: '© Sentinel-2 cloudless by <a href="https://s2maps.eu">EOX</a>'
+        }
+    },
+    layers: [{
+        id: 'satellite',
+        type: 'raster',
+        source: 'satellite'
+    }]
+};
+
+var isSatelliteView = false;
+var isAirspaceVisible = true;
+var lastThermalData = null;
+var lastAirspaceData = null;
+
 var map = new maplibregl.Map({
     container: 'map',
-    style: 'https://tiles.openfreemap.org/styles/liberty',
+    style: STREET_STYLE,
     center: [17.211814, 59.101584], //Vängsö
     zoom: 10,
     maxZoom:12,
@@ -156,7 +181,138 @@ map.on('moveend', function(){
     prev_upperLon = ne.lng;
 });
 
+var toggleSatelliteView = function(){
+    var toggle = document.getElementById('satellite-toggle');
+    isSatelliteView = toggle.checked;
+    map.setStyle(isSatelliteView ? SATELLITE_STYLE : STREET_STYLE);
+};
+
+var AIRSPACE_FILL_COLORS = [
+    'match', ['get', 'airspaceType'],
+    'TMA', 'rgba(0, 0, 0, 0)',
+    'CTR', 'rgba(200, 210, 255, 0.32)',
+    'D', 'rgba(255, 100, 100, 0.22)',
+    'R', 'rgba(255, 100, 100, 0.22)',
+    'rgba(0, 0, 0, 0)'
+];
+
+var AIRSPACE_LINE_COLORS = [
+    'match', ['get', 'airspaceType'],
+    'TMA', 'rgba(30, 100, 255, 0.95)',
+    'CTR', 'rgba(165, 175, 245, 0.95)',
+    'D', 'rgba(198, 40, 40, 0.95)',
+    'R', 'rgba(198, 40, 40, 0.95)',
+    'rgba(0, 0, 0, 0)'
+];
+
+var getLayerBeforeThermals = function(){
+    if (map.getLayer('cluster-1')) {
+        return 'cluster-1';
+    }
+    return undefined;
+};
+
+var removeAirspaceFromMap = function(){
+    if (!map.getSource('airspace')) {
+        return;
+    }
+    if (map.getLayer('airspace-fill')) {
+        map.removeLayer('airspace-fill');
+    }
+    if (map.getLayer('airspace-line')) {
+        map.removeLayer('airspace-line');
+    }
+    map.removeSource('airspace');
+};
+
+var addAirspaceToMap = function(geojson){
+    removeAirspaceFromMap();
+    var beforeId = getLayerBeforeThermals();
+
+    map.addSource('airspace', {
+        type: 'geojson',
+        data: geojson
+    });
+
+    map.addLayer({
+        id: 'airspace-fill',
+        type: 'fill',
+        source: 'airspace',
+        paint: {
+            'fill-color': AIRSPACE_FILL_COLORS,
+            'fill-antialias': true
+        }
+    }, beforeId);
+
+    map.addLayer({
+        id: 'airspace-line',
+        type: 'line',
+        source: 'airspace',
+        paint: {
+            'line-color': AIRSPACE_LINE_COLORS,
+            'line-width': 3
+        }
+    }, beforeId);
+};
+
+var fetchAirspace = function(){
+    $.ajax({
+        type: 'GET',
+        url: 'airspace',
+        success: function(data){
+            lastAirspaceData = data;
+            if (isAirspaceVisible) {
+                addAirspaceToMap(data);
+            }
+        }
+    });
+};
+
+var toggleAirspaceView = function(){
+    var toggle = document.getElementById('airspace-toggle');
+    isAirspaceVisible = toggle.checked;
+    if (isAirspaceVisible) {
+        if (lastAirspaceData) {
+            addAirspaceToMap(lastAirspaceData);
+        } else {
+            fetchAirspace();
+        }
+    } else {
+        removeAirspaceFromMap();
+    }
+};
+
+var showAirspacePopup = function(e){
+    var props = e.features[0].properties;
+    var lower = props.LOWER || '-';
+    var upper = props.UPPER || '-';
+    new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setHTML(
+            '<strong>' + props.LOCATION + '</strong><br>' +
+            props.airspaceType + '<br>' +
+            'Lower: ' + lower + '<br>' +
+            'Upper: ' + upper
+        )
+        .addTo(map);
+};
+
+var bindAirspacePopup = function(){
+    if (map._airspacePopupBound) {
+        return;
+    }
+    map._airspacePopupBound = true;
+    map.on('click', 'airspace-fill', showAirspacePopup);
+    map.on('mouseenter', 'airspace-fill', function(){
+        map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'airspace-fill', function(){
+        map.getCanvas().style.cursor = '';
+    });
+};
+
 var addPointsToMap = function(jsonThermals){
+      lastThermalData = jsonThermals;
       moves_since_last_fetch = 0;
       if (map.getSource("thermals")) {
         map.removeLayer("cluster-1");
@@ -248,6 +404,21 @@ var addPointsToMap = function(jsonThermals){
 
 }
 
-map.on('load', getLocalThermals)
+map.on('load', function(){
+    getLocalThermals();
+    if (isAirspaceVisible) {
+        fetchAirspace();
+    }
+    bindAirspacePopup();
+});
+map.on('style.load', function(){
+    if (isAirspaceVisible && lastAirspaceData) {
+        addAirspaceToMap(lastAirspaceData);
+    }
+    if (lastThermalData) {
+        addPointsToMap(lastThermalData);
+    }
+    bindAirspacePopup();
+});
 map.dragRotate.disable(); //Disables rotation
 getGlobalThermalCount();
