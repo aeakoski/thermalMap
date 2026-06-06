@@ -123,7 +123,6 @@ app.post('/thermals/countinbox', bodyParser.json(), function (req, res) {
     url: elasticAddress + '/map/thermals/_count',
     headers: { 'content-type': 'application/json' },
     body: {
-      'size': 10000,
       'query': {
         'bool': {
           'must': [
@@ -175,10 +174,12 @@ app.post('/thermals/countinbox', bodyParser.json(), function (req, res) {
   // TODO Vad händer om elasticsearch är avstängt på servern?
 
   request(options, function (error, response, body) {
-    if (error) {
+    if (error || !body || body.error) {
       res.status(400)
       res.json({ error: 'Not found' })
-    };
+      console.log('400 Error in POST /thermals/countinbox')
+      return
+    }
     res.status(200)
     res.json(body)
   })
