@@ -185,6 +185,60 @@ app.post('/thermals/countinbox', bodyParser.json(), function (req, res) {
   })
 })
 
+var airspaceCache = null
+
+app.get('/airspace', function (req, res) {
+  if (airspaceCache) {
+    res.status(200)
+    res.json(airspaceCache)
+    return
+  }
+
+  var lfvWfs = 'https://daim.lfv.se/geoserver/wfs'
+  var layers = [
+    { typename: 'mais:CTR', airspaceType: 'CTR' },
+    { typename: 'mais:TMAW', airspaceType: 'TMA' },
+    { typename: 'mais:DNGA', airspaceType: 'D', cqlFilter: "LOWER='GND'" },
+    { typename: 'mais:RSTA', airspaceType: 'R', cqlFilter: "LOWER='GND'" }
+  ]
+  var features = []
+  var pending = layers.length
+  var hasError = false
+
+  layers.forEach(function (layer) {
+    var url = lfvWfs +
+      '?service=WFS&version=1.1.0&request=GetFeature&typename=' + layer.typename +
+      '&outputFormat=application/json&srsname=EPSG:4326'
+    if (layer.cqlFilter) {
+      url += '&CQL_FILTER=' + encodeURIComponent(layer.cqlFilter)
+    }
+
+    request({ url: url, json: true }, function (error, response, body) {
+      if (error || !body || !body.features) {
+        hasError = true
+      } else {
+        body.features.forEach(function (feature) {
+          feature.properties = feature.properties || {}
+          feature.properties.airspaceType = layer.airspaceType
+          features.push(feature)
+        })
+      }
+
+      pending--
+      if (pending === 0) {
+        if (hasError) {
+          res.status(502)
+          res.json({ error: 'Failed to fetch airspace data' })
+          return
+        }
+        airspaceCache = { type: 'FeatureCollection', features: features }
+        res.status(200)
+        res.json(airspaceCache)
+      }
+    })
+  })
+})
+
 app.get('/thermals/count', function (req, res) {
   // Prepare a request to Elastic in order to get the number of thermals in tha db
   var options = {
