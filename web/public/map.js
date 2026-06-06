@@ -1,7 +1,6 @@
-mapboxgl.accessToken = 'pk.eyJ1IjoiYWVha29za2kiLCJhIjoiY2o0YWZranltMTJtZzMzcGc3NjUyOWU0ZyJ9.cer7yU4vRlk1FeHEQPH0Pg';
-var map = new mapboxgl.Map({
+var map = new maplibregl.Map({
     container: 'map',
-    style: 'mapbox://styles/aeakoski/cj4bd0ycx4cgx2sptdzigrgtl',
+    style: 'https://tiles.openfreemap.org/styles/liberty',
     center: [17.211814, 59.101584], //Vängsö
     zoom: 10,
     maxZoom:12,
@@ -21,17 +20,19 @@ var max_fetched_upperLon = 0;
 var moves_since_last_fetch = 0;
 
 var generateRequest = function(offset){
-  lonlat = map.getBounds();
-  upperLat = lonlat._ne.lat+offset;
-  lowerLat = lonlat._sw.lat-offset;
-  lowerLon = lonlat._sw.lng-offset;
-  upperLon = lonlat._ne.lng+offset;
+  var bounds = map.getBounds();
+  var ne = bounds.getNorthEast();
+  var sw = bounds.getSouthWest();
+  upperLat = ne.lat + offset;
+  lowerLat = sw.lat - offset;
+  lowerLon = sw.lng - offset;
+  upperLon = ne.lng + offset;
 
   if (offset != 0) {
-    max_fetched_upperLat = lonlat._ne.lat+offset;
-    max_fetched_lowerLat = lonlat._sw.lat-offset;
-    max_fetched_lowerLon = lonlat._sw.lng-offset;
-    max_fetched_upperLon = lonlat._ne.lng+offset;
+    max_fetched_upperLat = ne.lat + offset;
+    max_fetched_lowerLat = sw.lat - offset;
+    max_fetched_lowerLon = sw.lng - offset;
+    max_fetched_upperLon = ne.lng + offset;
   }
 
 
@@ -134,23 +135,25 @@ var velStop = [
 ]
 
 map.on('moveend', function(){
-  let lonlat = map.getBounds()
+  let bounds = map.getBounds();
+  let ne = bounds.getNorthEast();
+  let sw = bounds.getSouthWest();
   let epsilon = 0.000001;
   //Check if map has actually moved
-  if(Math.abs(prev_upperLat - lonlat._ne.lat)<epsilon && Math.abs(prev_lowerLat - lonlat._sw.lat)<epsilon && Math.abs(prev_lowerLon - lonlat._sw.lng)<epsilon && Math.abs(prev_upperLon - lonlat._ne.lng)<epsilon){ return; }
+  if(Math.abs(prev_upperLat - ne.lat)<epsilon && Math.abs(prev_lowerLat - sw.lat)<epsilon && Math.abs(prev_lowerLon - sw.lng)<epsilon && Math.abs(prev_upperLon - ne.lng)<epsilon){ return; }
     moves_since_last_fetch++;
-    if ((moves_since_last_fetch < 6) && (max_fetched_upperLat >= lonlat._ne.lat) && (max_fetched_lowerLat <= lonlat._sw.lat) && (max_fetched_lowerLon <= lonlat._sw.lng) && (max_fetched_upperLon >= lonlat._ne.lng)) {
+    if ((moves_since_last_fetch < 6) && (max_fetched_upperLat >= ne.lat) && (max_fetched_lowerLat <= sw.lat) && (max_fetched_lowerLon <= sw.lng) && (max_fetched_upperLon >= ne.lng)) {
       //We have zoomed in, no new fetch is neccesary, but recalc of thermals is
       getLocalThermalcount();
     }else {
-      //console.log( (max_fetched_lowerLon + " "+ lonlat._sw.lng));
+      //console.log( (max_fetched_lowerLon + " "+ sw.lng));
       moves_since_last_fetch = 0;
       getLocalThermals()
     }
-    prev_upperLat = lonlat._ne.lat;
-    prev_lowerLat = lonlat._sw.lat;
-    prev_lowerLon = lonlat._sw.lng;
-    prev_upperLon = lonlat._ne.lng;
+    prev_upperLat = ne.lat;
+    prev_lowerLat = sw.lat;
+    prev_lowerLon = sw.lng;
+    prev_upperLon = ne.lng;
 });
 
 var addPointsToMap = function(jsonThermals){
@@ -158,6 +161,7 @@ var addPointsToMap = function(jsonThermals){
       if (map.getSource("thermals")) {
         map.removeLayer("cluster-1");
         map.removeLayer("cluster-2");
+        map.removeLayer("c-thermals");
         map.removeSource("thermals");
       }
 
@@ -185,7 +189,7 @@ var addPointsToMap = function(jsonThermals){
           },
           "filter": ["<","velocity", 1.2]
           //"filter": ["all",["==", "cluster", true],]
-      }, 'waterway-label');
+      });
 
       map.addLayer({
         // Blåsor med medelhastighet större än 1
@@ -203,7 +207,7 @@ var addPointsToMap = function(jsonThermals){
               "circle-blur": 1 // blur the circles to get a heatmap look
           },
           "filter": [">","velocity", 1.2]
-      }, 'waterway-label');
+      });
 
       map.addLayer({
         id: "c-thermals",

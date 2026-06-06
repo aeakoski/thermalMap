@@ -2,9 +2,32 @@
 
 Live build at [termikkartan.se](http://termikkartan.se)
 
+## Quickstart
+
+```bash
+# if needed: add yourself to the docker group, then log out/in
+# sudo usermod -aG docker $USER
+cd ~/repos/thermalMap
+docker compose up -d
+./scripts/init-elasticsearch.sh
+python3 extr.py          # long-running — downloads thousands of IGC files
+cd web && npm start      # UI at http://localhost:8080
+```
+
 ## Pipeline of the program
 
-1. Install and set up an Elastic search Database
+1. Start Elasticsearch in Docker and initialize the index:
+
+   ```bash
+   docker compose up -d
+   ./scripts/init-elasticsearch.sh
+   ```
+
+   On Linux, if the container fails to start, you may need to raise `vm.max_map_count`:
+
+   ```bash
+   sudo sysctl -w vm.max_map_count=262144
+   ```
 
 2. Get html files from RST-Online.se containing the all-year-list of submitted flights.
 
@@ -22,7 +45,24 @@ I found a library to analyse igc files that return the info i would like to stor
 `extr.py` uses linear algebra in 3 dimensions to figure out where the thermal has originated on the ground to account for the pilots drifting due to wind. It is theese coordinates that are stored in the db
 
 ## Database & Storage
-Elasticsearch database can only be accessed by server an only accepts connections from localhost.
+
+Elasticsearch runs in Docker and is exposed on `http://127.0.0.1:9200`. The web server and `extr.py` connect to localhost only.
+
+### Docker commands
+
+```bash
+# Start Elasticsearch
+docker compose up -d
+
+# Create the index and mapping (run once, or after resetting data)
+./scripts/init-elasticsearch.sh
+
+# Stop Elasticsearch
+docker compose down
+
+# Stop and remove stored data
+docker compose down -v
+```
 
 Below are a few quick queries to reset, set-up and get started accessing data from an elasticsearch db filled with thermals
 
@@ -45,11 +85,10 @@ PUT http://127.0.0.1:9200/map/_mapping/thermals/
       "properties":{
     	"properties":{
 	        "pilot":{
-            	"type":"string",
-            	"index": "not_analyzed"
+            	"type":"keyword"
             },
         	"club":{
-            	"type":"string"
+            	"type":"text"
             },
 	        "velocity":{"type":"float"}
     	}
@@ -63,6 +102,8 @@ PUT http://127.0.0.1:9200/map/_mapping/thermals/
   }
 }
 ```
+
+Or run `./scripts/init-elasticsearch.sh` to apply this mapping automatically.
 
 ##### Basic search
 Search for thermals inside an area defined by coordinates

@@ -5,8 +5,7 @@
 
 ls igcfiles | grep ".igc" -i | python extr.py | python tMap.py
 
-sudo /etc/init.d/elasticsearch start
-
+Start Elasticsearch with: docker compose up -d
 
 """
 import itertools
@@ -23,11 +22,6 @@ import igc_lib
 import hash2
 
 import fileinput
-
-from threading import Thread
-
-reload(sys)
-sys.setdefaultencoding("utf-8")
 
 s = requests.session()
 s.keep_alive = False
@@ -58,16 +52,22 @@ def approxThermal(x1, y1, x2, y2):
     return ((x2-x1)/2) + x1, ((y2-y1)/2) + y1
 
 def uploadThermalsToElastic(body):
-    url = "http://37.139.3.211:9200/map/thermals/_bulk"
+    url = "http://127.0.0.1:9200/map/thermals/_bulk"
+    headers = {"Content-Type": "application/x-ndjson"}
     tries = 5
 
     while tries != 0:
         if body == "":
             return 0
-        response = s.request("POST", url, data = body)
-        jsonRes = json.loads(response.text)
-        if jsonRes['errors']:
-            print (jsonRes)
+        response = s.request("POST", url, data=body, headers=headers)
+        try:
+            jsonRes = json.loads(response.text)
+        except ValueError:
+            print(response.status_code, response.text)
+            tries -= 1
+            continue
+        if response.status_code >= 400 or jsonRes.get("errors", False):
+            print(response.status_code, jsonRes)
             tries -= 1
         else:
             break
@@ -77,7 +77,7 @@ def uploadThermalsToElastic(body):
         return 1
 
 def extract_data_from_file(filename):
-    with open("../thermalfiles/" + filename, 'r') as content_file:
+    with open("thermalfiles/" + filename, encoding="latin-1") as content_file:
         content = content_file.read()
 
     content = content.replace("<br>", "-") #Fixar buggen med att pilotlistan blir för stor pga tvåmannalag
@@ -146,7 +146,10 @@ def upload_flights_from_igc_links(tableListDict, startAt):
         else:
             igcURL = "http://www.rst-online.se/" + i["laddaner"] ##Link address to igc file
 
-        flightID = igcURL[-4:]
+        if "id=" in igcURL:
+            flightID = igcURL.split("id=")[-1]
+        else:
+            flightID = igcURL[-4:]
 
         ## ------------------------------- DEBUG-FILTER ------------------------------ ##
         """
@@ -178,11 +181,12 @@ def upload_flights_from_igc_links(tableListDict, startAt):
             # LOOKATME: Är det här det blev förskjutningsfel!!
 
 
-        print (hash2.hasha(i["pilot"].encode('utf8')).encode('utf8'))
-        print (i["pilot"].encode('utf8'))
-        print (i["klubb"].encode('utf8'))
+        pilot_hash = hash2.hasha(i["pilot"])
+        print (pilot_hash)
+        print (i["pilot"])
+        print (i["klubb"])
 
-        checkColission(hash2.hasha(i["pilot"].encode('utf8')).encode('utf8'), i["pilot"].encode('utf8'))
+        checkColission(pilot_hash, i["pilot"])
 
         print (" --- ")
         print ("  ")
@@ -201,7 +205,7 @@ def upload_flights_from_igc_links(tableListDict, startAt):
 
             if 0 < t.vertical_velocity():
                 bulkReq = bulkReq + "{\"index\":{\"_id\":\"" + createIndex( flightID, thermalCounter) +"\"}}\n"
-                bulkReq = bulkReq + "{ \"type\" : \"Feature\" , \"properties\" : {\"velocity\":"+ str(t.vertical_velocity()) + ", \"pilot\":\"" + hash2.hasha(i["pilot"].encode('utf8')).encode('utf8') + "\", \"club\": \"" + i["klubb"].encode('utf8') + "\"}, \"geometry\":{\"type\":\"Point\", \"coordinates\": [ " + str(x) + ", " + str(y) + " ]}}\n"
+                bulkReq = bulkReq + "{ \"type\" : \"Feature\" , \"properties\" : {\"velocity\":"+ str(t.vertical_velocity()) + ", \"pilot\":\"" + pilot_hash + "\", \"club\": \"" + i["klubb"].replace('"', '\\"') + "\"}, \"geometry\":{\"type\":\"Point\", \"coordinates\": [ " + str(x) + ", " + str(y) + " ]}}\n"
                 #Atom slutar med syntax highlight på långa strängar...
 
         downloads +=1
@@ -212,47 +216,37 @@ def upload_flights_from_igc_links(tableListDict, startAt):
 
     return downloads, error_flights, failedUploads
 
-def pipeline():
-    link = links[0]
-    del links[0]
-    print (link)
-    tableListDict = extract_data_from_file(link)
-    d, e, f = upload_flights_from_igc_links(tableListDict, 0)
-    downloads += d
-    error_flights += e
-    failed_uploads += f
-    print (" ---------- ")
+links = [
+    '2025.html', '2024.html', '2023.html', '2022.html', '2021.html',
+    '2020.html', '2019.html', '2018.html', '2017.html', '2016.html',
+]
 
-    print (str(downloads) + " - Total IGC files fetched from RST")
-    print (str(error_flights) + " - Errors in extracting thermals from flights")
-    print (str(failed_uploads) + " - Errors in uploading packages to Elasticsearch")
-
-class DownloadWorker(Thread):
-    def __init__(self):
-        Thread.__init__(self)
-    def run(self):
-        pipeline()
-
-links = ['2017.html', '2016.html', '2015.html', '2014.html', '2013.html', '2012.html']
 def main():
-    #links = ["http://www.rst-online.se/RSTmain.php?list=1&tab=0&class=1&crew=10066"]
-    downloads = 0
-    f = open("where.txt", "r")
-    startAt = int(f.readline().strip())
-    print ("Börjar hämta flygning nr "+ str(startAt))
+    global downloads, error_flights, failed_uploads
 
-    f.close()
+    downloads = 0
     error_flights = 0
     failed_uploads = 0
 
-    for link in range(6):
-        worker = DownloadWorker()
-        worker.deamon = True
-        worker.start()
+    with open("where.txt", "r") as f:
+        startAt = int(f.readline().strip())
+    print ("Börjar hämta flygning nr "+ str(startAt))
 
-    f = open("where.txt", "w")
-    f.write("0")
-    f.close()
+    for link in links:
+        print (link)
+        tableListDict = extract_data_from_file(link)
+        d, e, f = upload_flights_from_igc_links(tableListDict, startAt)
+        startAt = 0
+        downloads += d
+        error_flights += e
+        failed_uploads += f
+        print (" ---------- ")
+        print (str(downloads) + " - Total IGC files fetched from RST")
+        print (str(error_flights) + " - Errors in extracting thermals from flights")
+        print (str(failed_uploads) + " - Errors in uploading packages to Elasticsearch")
+
+    with open("where.txt", "w") as f:
+        f.write("0")
 
     print ("Klaar MFS!!!")
 

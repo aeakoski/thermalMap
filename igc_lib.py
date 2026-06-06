@@ -35,7 +35,7 @@ def _strip_non_printable_chars(string):
     """
     printable = set("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL"
                     "MNOPQRSTUVWXYZ!\"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~ ")
-    return filter(lambda x: x in printable, string)
+    return ''.join(x for x in string if x in printable)
 
 
 def _rawtime_float_to_hms(timef):
@@ -816,7 +816,7 @@ class Flight:
         gnss_huge_changes_num = 0
         press_chgs_sum = 0.0
         gnss_chgs_sum = 0.0
-        for i in xrange(len(self.fixes) - 1):
+        for i in range(len(self.fixes) - 1):
             press_alt_delta = math.fabs(
                 self.fixes[i+1].press_alt - self.fixes[i].press_alt)
             gnss_alt_delta = math.fabs(
@@ -901,7 +901,7 @@ class Flight:
         days_added = 0
         rawtime_to_add = 0.0
         rawtime_between_fix_exceeded = 0
-        for i in xrange(1, len(self.fixes)):
+        for i in range(1, len(self.fixes)):
             f0 = self.fixes[i-1]
             f1 = self.fixes[i]
             f1.rawtime += rawtime_to_add
@@ -936,7 +936,7 @@ class Flight:
     def _compute_ground_speeds(self):
         """Adds ground speed info (km/h) to self.fixes."""
         self.fixes[0].gsp = 0.0
-        for i in xrange(1, len(self.fixes)):
+        for i in range(1, len(self.fixes)):
             dist = self.fixes[i].distance_to(self.fixes[i-1])
             rawtime = self.fixes[i].rawtime - self.fixes[i-1].rawtime
             if math.fabs(rawtime) < 1e-5:
@@ -1010,7 +1010,7 @@ class Flight:
 
     def _compute_bearings(self):
         """Adds bearing info to self.fixes."""
-        for i in xrange(len(self.fixes) - 1):
+        for i in range(len(self.fixes) - 1):
             self.fixes[i].bearing = self.fixes[i].bearing_to(self.fixes[i+1])
         self.fixes[-1].bearing = self.fixes[-2].bearing
 
@@ -1025,7 +1025,7 @@ class Flight:
         def find_prev_fix(curr_fix):
             """Computes the previous fix to be used in bearing rate change."""
             prev_fix = None
-            for i in xrange(curr_fix - 1, 0, -1):
+            for i in range(curr_fix - 1, 0, -1):
                 time_dist = math.fabs(self.fixes[curr_fix].timestamp -
                                       self.fixes[i].timestamp)
                 if (time_dist >
@@ -1034,7 +1034,7 @@ class Flight:
                     break
             return prev_fix
 
-        for curr_fix in xrange(len(self.fixes)):
+        for curr_fix in range(len(self.fixes)):
             prev_fix = find_prev_fix(curr_fix)
 
             if prev_fix is None:
@@ -1086,7 +1086,7 @@ class Flight:
 
         output = decoder.decode(emissions)
 
-        for i in xrange(len(self.fixes)):
+        for i in range(len(self.fixes)):
             self.fixes[i].circling = (output[i] == 1)
 
     def _find_thermals(self):
