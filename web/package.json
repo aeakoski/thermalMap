@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "npm install && node server.js"
+    "start": "npm install && fuser -k 8080/tcp 2>/dev/null; node server.js"
   },
   "author": "",
   "license": "ISC",
